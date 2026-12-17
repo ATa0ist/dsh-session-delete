@@ -16,12 +16,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md",
-    "tests"
+    "README.md"
   ],
-  "scripts": {
-    "test": "node tests/core.test.mjs"
-  },
   "engines": {
     "dsh": "^0.3.0-rc.1"
   },

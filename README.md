@@ -61,4 +61,4 @@
 git clone https://github.com/ATa0ist/dsh-session-delete.git
 ```
 
-然后把克隆下来的目录作为本地插件安装。仓库内附有一份模拟环境回归测试，可在插件目录运行 `node tests/core.test.mjs`。
+然后把克隆下来的目录作为本地插件安装。
