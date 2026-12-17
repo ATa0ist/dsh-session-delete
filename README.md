@@ -53,6 +53,8 @@
 
 在 DSH 的 **插件** 页面选择 **添加插件**，指向本目录；或使用插件管理器的 `install_bundle` 操作，目标为本目录。安装后在插件列表中启用 **删除会话**（`@local/dsh-session-delete`）即可。
 
+当前 DSH 的 **添加插件** 对话框也直接接受 GitHub 仓库地址：填入 `https://github.com/ATa0ist/dsh-session-delete`，按提示安装并启用即可，不需要先克隆或编译。
+
 也可以从 GitHub 获取：
 
 ```powershell
