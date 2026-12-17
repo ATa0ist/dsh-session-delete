@@ -305,6 +305,36 @@ async function waitFor(predicate, timeoutMs) {
   }
 }
 
+function projectionCachePathFor(id) {
+  if (!SAFE_KEY_RE.test(id)) return undefined
+  return join(resolveDshHome(), 'storages', 'session_projcache', 'sessions', `${id}.json`)
+}
+
+/**
+ * Remove one session's projection-cache record. The cache service owns an
+ * in-memory table and a per-domain write chain; closing a live Session queues
+ * a final checkpoint asynchronously. Deleting through that table drains the
+ * queued checkpoint first and removes the record from memory and the medium,
+ * instead of racing a raw file delete against it.
+ */
+async function removeProjectionCache(ctx, id) {
+  const cachePath = projectionCachePathFor(id)
+  const hadCacheFile = cachePath !== undefined && await pathExists(cachePath)
+  let removedRecord = false
+  const storageDomain = typeof ctx.get === 'function' ? ctx.get('storageDomain') : undefined
+  const domain = typeof storageDomain?.get === 'function'
+    ? storageDomain.get('session_projcache')
+    : undefined
+  if (domain !== undefined) {
+    removedRecord = await domain.table('sessions').delete(id)
+  }
+  if (cachePath !== undefined) {
+    await fs.rm(cachePath, { force: true, maxRetries: 5, retryDelay: 100 })
+    if (await pathExists(cachePath)) throw new Error(`projection cache still exists: ${cachePath}`)
+  }
+  return hadCacheFile || removedRecord ? cachePath : undefined
+}
+
 async function cleanupWorkspace(ctx, ids, warnings) {
   for (const id of ids) {
     try {
@@ -455,31 +485,34 @@ export async function deleteSession(ctx, sessionId, options = {}) {
   const failed = []
   const deletedLogDirectories = []
   const deletedCacheFiles = []
+  let logDeletionFailed = false
 
   for (const id of ids) {
     const snapshot = finalById.get(id)
-    if (snapshot === undefined) {
-      // An unmaterialized live session can disappear with its Agent.
-      deletedSessionIds.push(id)
-      continue
+    if (snapshot !== undefined) {
+      try {
+        const directory = sessionDirectoryOf(snapshot)
+        if (directory !== undefined) {
+          await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+          if (await pathExists(directory)) throw new Error(`session directory still exists: ${directory}`)
+          deletedLogDirectories.push(directory)
+        }
+      } catch (error) {
+        logDeletionFailed = true
+        failed.push({ sessionId: id, message: messageOf(error) })
+        continue
+      }
     }
+    // The stored log is gone (or the session was never materialized), so the
+    // session itself is deleted. Keep clearing its bookkeeping even when cache
+    // cleanup fails; otherwise a cache failure would also leave a stale
+    // archive, pin, or workspace membership behind.
+    deletedSessionIds.push(id)
     try {
-      const directory = sessionDirectoryOf(snapshot)
-      if (directory !== undefined) {
-        await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-        if (await pathExists(directory)) throw new Error(`session directory still exists: ${directory}`)
-        deletedLogDirectories.push(directory)
-      }
-      if (SAFE_KEY_RE.test(id)) {
-        const cachePath = join(resolveDshHome(), 'storages', 'session_projcache', 'sessions', `${id}.json`)
-        const hadCache = await pathExists(cachePath)
-        await fs.rm(cachePath, { force: true, maxRetries: 5, retryDelay: 100 })
-        if (await pathExists(cachePath)) throw new Error(`projection cache still exists: ${cachePath}`)
-        if (hadCache) deletedCacheFiles.push(cachePath)
-      }
-      deletedSessionIds.push(id)
+      const cachePath = await removeProjectionCache(ctx, id)
+      if (cachePath !== undefined) deletedCacheFiles.push(cachePath)
     } catch (error) {
-      failed.push({ sessionId: id, message: messageOf(error) })
+      failed.push({ sessionId: id, message: `session deleted, but projection cache cleanup failed: ${messageOf(error)}` })
     }
   }
 
@@ -488,7 +521,7 @@ export async function deleteSession(ctx, sessionId, options = {}) {
   // Attachments are content-addressed and may be shared with another Session
   // or a fork. Remove only objects no remaining Session references.
   let deletedAttachmentIds = []
-  if (attachmentIds.size > 0 && failed.length === 0) {
+  if (attachmentIds.size > 0 && !logDeletionFailed) {
     try {
       const remainingSnapshots = (await ctx.sessionPersistence.list())
         .filter(snapshot => !deletedSessionIds.includes(snapshot.header.id))

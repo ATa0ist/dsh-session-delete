@@ -13,7 +13,7 @@
 ## 删除范围
 
 - 会话的 JSONL 日志目录（包含该会话的整个日志目录）
-- 该会话的投影缓存（`storages/session_projcache/sessions/<id>.json`）
+- 该会话的投影缓存（`storages/session_projcache/sessions/<id>.json`；通过 DSH 的 `session_projcache` 存储域删除，会先排空关闭会话时排队的最终检查点写入）
 - 工作区归属、置顶记录、归档记录
 - 该会话的子代理子会话（`origin: subagent` 的后代会话）
 - 不再被其他会话引用的图片 / 文件附件（按附件 ID 扫描剩余会话后删除）
