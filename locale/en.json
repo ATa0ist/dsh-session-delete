@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Delete sessions",
+    "description": "Permanently deletes a session and its stored history instead of archiving it. In the sidebar, open a session's ... menu and choose Delete permanently, then confirm. The session log, projection cache, workspace slot, pin, archive entry, subagent child sessions, and attachments no longer used by another session are removed. Running work and scheduled tasks targeting the session are stopped first. Forked conversations stay independent. Deletion cannot be undone and is available only to the local owner. When the user explicitly asks, an Agent can call the delete_session tool for another session."
+  }
+}
